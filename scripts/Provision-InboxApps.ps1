@@ -170,7 +170,9 @@ try {
     $existing=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
     $order=@($prepared | Sort-Object @{Expression={if($_.Kind -eq 'Framework'){0}else{1}}},Name)
     foreach($item in $order){
-        $already=@($existing | Where-Object {$_.DisplayName -ieq $item.Name -and ($item.Architecture -eq 'bundle' -or [string]$_.Architecture -ieq $item.Architecture) -and [version]$_.Version -ge $item.Version})
+        $already=@($existing | Where-Object {Test-InventoryRequirement $_ $item.Name $item.Architecture $item.Version})
+        $different=@($existing | Where-Object {$_.DisplayName -ieq $item.Name -and ($item.Architecture -eq 'bundle' -or (Convert-InventoryArchitecture $_.Architecture) -in @($item.Architecture,'unknown'))})
+        if($different.Count -gt 0 -and $already.Count -eq 0){throw "Existing same variant is older or cannot be validated; no overwrite: $($item.Name)"}
         Write-Host ("PREFLIGHT {0}: {1} ({2})" -f $(if($already.Count){'SKIP-EXISTING'}else{'READY'}),$item.Name,$item.Kind)
     }
     Write-Host ("PREFLIGHT PASS: {0} package definitions; OS build {1}; source SHA-256 OK." -f $prepared.Count,$build) -ForegroundColor Green
@@ -183,16 +185,17 @@ try {
     }
     foreach($item in $order){
         $existing=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
-        if(@($existing | Where-Object {$_.DisplayName -ieq $item.Name -and ($item.Architecture -eq 'bundle' -or [string]$_.Architecture -ieq $item.Architecture) -and [version]$_.Version -ge $item.Version}).Count -gt 0){
+        if(@($existing | Where-Object {Test-InventoryRequirement $_ $item.Name $item.Architecture $item.Version}).Count -gt 0){
             Write-Host ("SKIP: already provisioned; no overwrite/downgrade: {0}" -f $item.Name)
             continue
         }
+        if(@($existing | Where-Object {$_.DisplayName -ieq $item.Name -and ($item.Architecture -eq 'bundle' -or (Convert-InventoryArchitecture $_.Architecture) -in @($item.Architecture,'unknown'))}).Count -gt 0){throw "Existing variant cannot be replaced: $($item.Name)"}
         if($PSCmdlet.ShouldProcess($item.Name,'Add-AppxProvisionedPackage -Online')){
             $params=@{Online=$true;PackagePath=$item.PackagePath;ErrorAction='Stop'}
             if($item.Dependencies.Count -gt 0){$params.DependencyPackagePath=$item.Dependencies}
             if($item.SkipLicense){$params.SkipLicense=$true}else{$params.LicensePath=@($item.LicensePath)}
             Add-AppxProvisionedPackage @params | Out-Null
-            $post=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object {$_.DisplayName -ieq $item.Name -and ($item.Architecture -eq 'bundle' -or [string]$_.Architecture -ieq $item.Architecture) -and [version]$_.Version -ge $item.Version})
+            $post=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object {Test-InventoryRequirement $_ $item.Name $item.Architecture $item.Version})
             if($post.Count -eq 0){throw "Provisioning command returned but no provisioned entry: $($item.Name)"}
             Write-Host ("PASS: provisioned {0}" -f $item.Name) -ForegroundColor Green
         }

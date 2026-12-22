@@ -22,6 +22,7 @@
 param([switch]$SkipFeatures,[string]$CsvPath,[string]$JsonPath,[string]$ManifestPath)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'Manifest-Contracts.ps1')
 $mainApps=@(
   'Microsoft.StorePurchaseApp','Microsoft.WindowsStore','Microsoft.DesktopAppInstaller',
   'Microsoft.WindowsCalculator','Microsoft.Paint','Microsoft.WindowsNotepad',
@@ -86,51 +87,66 @@ try {
         }
         $entries=@($manifest.packages)
         if($entries.Count -eq 0){throw 'Manifest packages array is empty.'}
-        $required=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        $required=New-Object 'System.Collections.Generic.List[object]'
+        $apps=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
         $frameworkByPath=@{}
-        foreach($entry in $entries){
-            if([string]$entry.kind -ne 'Framework'){continue}
-            $fn=[string]$entry.name
-            if([string]::IsNullOrWhiteSpace($fn) -or $fn -notmatch $rx){
-                throw "Invalid declared framework: $fn"
+        function Add-Requirement($record,[string]$label) {
+            $name=[string](Get-ManifestProp $record 'name')
+            $arch=[string](Get-ManifestProp $record 'architecture')
+            $minimum=[string](Get-ManifestProp $record 'minVersion')
+            $version=$null
+            if(-not (Test-FrameworkName $name) -or $arch -notin @('x64','x86','neutral') -or -not [version]::TryParse($minimum,[ref]$version)){
+                Add-Row 'RequiredFramework' $label 'UNKNOWN' "Require framework name, architecture and minVersion: $name"
+                return
             }
-            $null=$required.Add($fn)
-            $relative=[string]$entry.package
-            if($relative){
-                $key=($relative -replace '\\','/').ToLowerInvariant()
-                $frameworkByPath[$key]=$fn
-            }
+            $required.Add([pscustomobject]@{Name=$name;Architecture=$arch;Minimum=$version})
         }
         foreach($entry in $entries){
-            if([string]$entry.kind -ne 'App'){continue}
-            $deps=@()
-            if($entry.PSObject.Properties['dependencies']){$deps=@($entry.dependencies)}
-            foreach($dep in $deps){
-                if($null -eq $dep){continue}
-                $dn=''
-                if($dep.PSObject.Properties['name']){$dn=[string]$dep.name}
-                $relative=''
-                if($dep.PSObject.Properties['package']){$relative=[string]$dep.package}
+            $kind=[string](Get-ManifestProp $entry 'kind')
+            $name=[string](Get-ManifestProp $entry 'name')
+            if($kind -eq 'App'){
+                if($name -notin $mainApps -or -not $apps.Add($name)){throw "Invalid or duplicate App declaration: $name"}
+                if(-not $entry.PSObject.Properties['dependencies'] -or $entry.dependencies -isnot [array]){
+                    Add-Row 'RequiredFramework' $name 'UNKNOWN' 'Explicit dependencies array required (empty only when no dependencies are required).'
+                }
+            }elseif($kind -eq 'Framework'){
+                if(-not (Test-FrameworkName $name)){throw "Invalid declared framework: $name"}
+                $relative=[string](Get-ManifestProp $entry 'package')
+                if(-not $relative){throw "Framework package path required: $name"}
                 $key=($relative -replace '\\','/').ToLowerInvariant()
-                if(-not $dn -and $frameworkByPath.ContainsKey($key)){
-                    $dn=$frameworkByPath[$key]
-                }
-                if(-not $dn -or $dn -notmatch $rx){
-                    Add-Row 'RequiredFramework' ([string]$entry.name) 'UNKNOWN' "Unresolved dependency: $relative (provide dependency.name or matching Framework entry)"
-                    continue
-                }
-                $null=$required.Add($dn)
+                if($frameworkByPath.ContainsKey($key)){throw "Duplicate Framework package path: $relative"}
+                $frameworkByPath[$key]=$entry
+                Add-Requirement $entry $name
+            }else{throw "Invalid manifest kind: $kind"}
+        }
+        foreach($name in $mainApps){
+            if(-not $apps.Contains($name)){Add-Row 'Manifest' $name 'UNKNOWN' 'Required app omitted from deployment manifest.'}
+        }
+        foreach($entry in $entries){
+            if([string](Get-ManifestProp $entry 'kind') -ne 'App' -or -not $entry.PSObject.Properties['dependencies']){continue}
+            foreach($dep in @($entry.dependencies)){
+                if($null -eq $dep){Add-Row 'RequiredFramework' ([string]$entry.name) 'UNKNOWN' 'Null dependency declaration';continue}
+                $relative=[string](Get-ManifestProp $dep 'package')
+                $key=($relative -replace '\\','/').ToLowerInvariant()
+                $declaredName=[string](Get-ManifestProp $dep 'name')
+                if($relative -and $frameworkByPath.ContainsKey($key)){
+                    $fw=$frameworkByPath[$key]
+                    if($declaredName -and $declaredName -ine [string]$fw.name){
+                        Add-Row 'RequiredFramework' ([string]$entry.name) 'UNKNOWN' "Conflicting dependency name: $relative"
+                        continue
+                    }
+                    $depArch=[string](Get-ManifestProp $dep 'architecture')
+                    $depMin=[string](Get-ManifestProp $dep 'minVersion')
+                    if($depArch -or $depMin){
+                        Add-Requirement ([pscustomobject]@{name=[string]$fw.name;architecture=$(if($depArch){$depArch}else{Get-ManifestProp $fw 'architecture'});minVersion=$(if($depMin){$depMin}else{Get-ManifestProp $fw 'minVersion'})}) ([string]$entry.name)
+                    }else{Add-Requirement $fw ([string]$entry.name)}
+                }else{Add-Requirement $dep ([string]$entry.name)}
             }
         }
-        if($required.Count -eq 0){
-            Add-Row 'RequiredFramework' 'Deployment manifest' 'UNKNOWN' 'No framework requirements declared; dependency verification cannot be certified.'
-        }else{
-            foreach($fn in @($required | Sort-Object)){
-                $pm=@($provisioned | Where-Object {$_.DisplayName -ieq $fn})
-                $um=@($installed | Where-Object {$_.Name -ieq $fn})
-                $status=if($pm.Count -gt 0){'PASS'}else{'MISSING'}
-                Add-Row 'RequiredFramework' $fn $status ("Provisioned={0}; InstalledVariants={1}" -f $pm.Count,$um.Count)
-            }
+        foreach($req in @($required.ToArray() | Sort-Object Name,Architecture,Minimum -Unique)){
+            $pm=@($provisioned | Where-Object {Test-InventoryRequirement $_ $req.Name $req.Architecture $req.Minimum})
+            $status=if($pm.Count -gt 0){'PASS'}else{'MISSING'}
+            Add-Row 'RequiredFramework' $req.Name $status ("Architecture={0}; MinimumVersion={1}; MatchingProvisioned={2}" -f $req.Architecture,$req.Minimum,$pm.Count)
         }
         $frameworkValidation='MANIFEST_CHECKED'
     }else{
