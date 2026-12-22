@@ -38,7 +38,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Verify-InboxA
 17 項套件名稱：Microsoft.StorePurchaseApp、Microsoft.WindowsStore、Microsoft.DesktopAppInstaller、Microsoft.WindowsCalculator、Microsoft.Paint、Microsoft.WindowsNotepad、Microsoft.ScreenSketch、Microsoft.WindowsCamera、Microsoft.Windows.Photos、Microsoft.ZuneMusic、Microsoft.AV1VideoExtension、Microsoft.AVCEncoderVideoExtension、Microsoft.VP9VideoExtensions、Microsoft.HEIFImageExtension、Microsoft.WebpImageExtension、Microsoft.WebMediaExtensions、Microsoft.MPEG2VideoExtension。
 
 - Apps 的 **Provisioned（新使用者佈建）** 是必要檢查；已安裝狀態與 Framework 偵測是另外列示的資料。
-- Framework 不硬編 Windows 10 舊專案的固定版本。支援 `Microsoft.NET.Native`、`Microsoft.UI.Xaml`、`Microsoft.VCLibs`、`Microsoft.WindowsAppRuntime`。加上 `-ManifestPath` 時，依佈建 Manifest 的 `Framework` 項目與 App 的 `dependencies` 核對新使用者佈建清單，缺少必要 Framework 即 FAIL。未指定 Manifest 時僅提供盤點，狀態為 **NOT_CHECKED**（exit 3），不能宣稱 Framework 全部通過。Manifest 完整性及實際 App 啟動仍須人工驗證。
+- Framework 不硬編 Windows 10 舊專案的固定版本。支援 `Microsoft.NET.Native`、`Microsoft.UI.Xaml`、`Microsoft.VCLibs`、`Microsoft.WindowsAppRuntime`。加上 `-ManifestPath` 時，依佈建 Manifest 的 `Framework` 項目與 App 的 `dependencies` 核對新使用者佈建清單，缺少必要 Framework 即 FAIL。未指定 Manifest 時僅提供盤點，狀態為 **NOT_CHECKED**（exit 3），不能宣稱 Framework 全部通過。Manifest 必須列出全部 17 個 App，且各 App 提供 dependencies 陣列（無相依才為空陣列）；Framework 或 dependency 須明確宣告 architecture（x64/x86/neutral）與 minVersion，或由相同路徑的 Framework 項目取得。缺失或不明確者不會通過。實際 App 啟動仍須人工驗證。
 - FOD 包含 `NetFx3`、`Print.Fax.Scan~~~~0.0.1.0`、`XPS.Viewer~~~~0.0.1.0`。
 - 未將 HEVC 列入 17 項。WordPad 和 Dolby AC-3／E-AC-3 的真實啟動、播放仍需獨立測試。
 

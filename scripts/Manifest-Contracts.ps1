@@ -59,3 +59,18 @@ function Assert-PackageRequirement($record,$id) {
     $min=Get-ManifestProp $record 'minVersion'
     if($null -ne $min -and ($min -isnot [string] -or $id.Version -lt [version]$min)){throw "Package version below manifest requirement: $($id.Name)"}
 }
+
+function Convert-InventoryArchitecture($value) {
+    switch -Regex ([string]$value) {
+        '^(0|x86)$' {return 'x86'}
+        '^(9|x64|amd64)$' {return 'x64'}
+        '^(11|neutral)$' {return 'neutral'}
+        '^(12|arm64)$' {return 'arm64'}
+        default {return 'unknown'}
+    }
+}
+function Test-InventoryRequirement($item,[string]$name,[string]$architecture,[version]$minimum) {
+    if([string]$item.DisplayName -ine $name){return $false}
+    if($architecture -ne 'bundle' -and (Convert-InventoryArchitecture $item.Architecture) -ine $architecture){return $false}
+    try{return [version]$item.Version -ge $minimum}catch{return $false}
+}
