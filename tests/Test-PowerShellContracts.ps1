@@ -16,7 +16,7 @@ function Assert-Throws([scriptblock]$command,[string]$label){
 foreach($file in Get-ChildItem (Join-Path $root 'scripts') -Filter '*.ps1'){
     $tokens=$null;$errors=$null
     $ast=[System.Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$errors)
-    Assert-True ($errors.Count -eq 0) ("parse " + $file.Name + ": " + ($errors.Message -join '; '))
+    Assert-True ($errors.Count -eq 0) ("parse " + $file.Name + ": " + (($errors | ForEach-Object {$_.Message}) -join '; '))
     if($file.Name -like 'Verify-*'){
         $mutations=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -match '^(Add-Appx|Remove-Appx|Set-ItemProperty|Enable-Windows|Disable-Windows|Add-WindowsCapability|Remove-WindowsCapability)'},$true))
         Assert-True ($mutations.Count -eq 0) ("read-only " + $file.Name)
