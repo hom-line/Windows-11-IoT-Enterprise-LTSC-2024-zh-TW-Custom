@@ -26,7 +26,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Verify-Window
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Verify-Windows-Edition.ps1" -ExpectedVersion 26H2 -StrictLanguage -JsonPath "C:\Temp\Win11_26H2.json"
 ```
 
-驗證 `EditionID = IoTEnterpriseS`，主 Build 分別為 `26100`／`26200`／`26300`、DisplayVersion、x64 與 OS zh-TW 語言證據；未啟用 `-StrictLanguage` 時語言不足只警告。不替 Windows 啟用，也不修改版號。Exit code：0 PASS、1 不符合、2 執行錯誤。
+驗證 `EditionID = IoTEnterpriseS`，主 Build 分別為 `26100`／`26200`／`26300`、DisplayVersion、x64 與 OS zh-TW 語言證據；未啟用 `-StrictLanguage` 時語言不足只警告。UBR 必須存在且為非負整數，可用 `-ExpectedUBR` 精確比對指定修訂號。原生架構查詢失敗不會以環境變數猜測。不替 Windows 啟用，也不修改版號。Exit code：0 PASS、1 不符合、2 執行錯誤。
 
 ## 2. 檢查 17 項 Inbox Apps 與 FOD
 

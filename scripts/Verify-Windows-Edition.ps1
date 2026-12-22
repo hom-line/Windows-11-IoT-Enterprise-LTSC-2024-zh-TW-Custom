@@ -10,6 +10,8 @@
   Auto, 24H2, 25H2 or 26H2.
 .PARAMETER StrictLanguage
   Require evidence of zh-TW as the OS system locale or an installed language.
+.PARAMETER ExpectedUBR
+  Optional exact reference build revision; missing/invalid UBR fails even without it.
 .PARAMETER JsonPath
   Optional JSON evidence output.
 #>
@@ -18,6 +20,8 @@ param(
     [ValidateSet('Auto','24H2','25H2','26H2')]
     [string]$ExpectedVersion='Auto',
     [switch]$StrictLanguage,
+    [ValidateRange(0,2147483647)][int]$ExpectedUBR,
+
     [string]$JsonPath
 )
 Set-StrictMode -Version Latest
@@ -26,7 +30,10 @@ try {
     $reg=Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
     $buildText=if($reg.PSObject.Properties['CurrentBuildNumber']){[string]$reg.CurrentBuildNumber}else{[string]$reg.CurrentBuild}
     $build=[int]::Parse($buildText)
-    $ubr=if($reg.PSObject.Properties['UBR']){[int]$reg.UBR}else{0}
+    $ubr=$null
+    $parsedUBR=0
+    if($reg.PSObject.Properties['UBR'] -and [int]::TryParse([string]$reg.UBR,[ref]$parsedUBR) -and $parsedUBR -ge 0){$ubr=$parsedUBR}
+    $ubrOK=($null -ne $ubr) -and (-not $PSBoundParameters.ContainsKey('ExpectedUBR') -or $ubr -eq $ExpectedUBR)
     $edition=[string]$reg.EditionID
     $version=[string]$reg.DisplayVersion
     $map=@{'26100'='24H2';'26200'='25H2';'26300'='26H2'}
@@ -40,7 +47,7 @@ try {
     try {
         $nativeArch=[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
     } catch {
-        $nativeArch=[string][Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE','Machine')
+        $nativeArch='UNKNOWN'
     }
     $archOK=$nativeArch -in @('X64','AMD64')
     $locale=''
@@ -59,6 +66,7 @@ try {
         [pscustomobject]@{Check='EditionID';Expected='IoTEnterpriseS';Actual=$edition;Status=$(if($editionOK){'PASS'}else{'FAIL'})}
         [pscustomobject]@{Check='Build';Expected=[string]$expectedBuild[$target];Actual=$buildText;Status=$(if($buildOK){'PASS'}else{'FAIL'})}
         [pscustomobject]@{Check='DisplayVersion';Expected=$target;Actual=$version;Status=$(if($versionOK){'PASS'}else{'FAIL'})}
+        [pscustomobject]@{Check='UBR';Expected=$(if($PSBoundParameters.ContainsKey('ExpectedUBR')){[string]$ExpectedUBR}else{'nonnegative integer'});Actual=$(if($null -eq $ubr){'UNKNOWN'}else{[string]$ubr});Status=$(if($ubrOK){'PASS'}else{'FAIL'})}
         [pscustomobject]@{Check='Architecture';Expected='x64';Actual=$nativeArch;Status=$(if($archOK){'PASS'}else{'FAIL'})}
         [pscustomobject]@{Check='OS language';Expected='zh-TW';Actual=("SystemLocale={0}; SystemUI={1}; Installed={2}" -f $locale,$systemUi,($installed -join ','));Status=$langStatus}
     )
