@@ -12,6 +12,7 @@ function Test-FrameworkName([string]$name) {
     return $name -match '^Microsoft\.(NET\.Native\.(Framework|Runtime)\.|UI\.Xaml\.|VCLibs\.|WindowsAppRuntime\.)'
 }
 function Get-PackageIdentity([string]$path) {
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip=[IO.Compression.ZipFile]::OpenRead($path)
     try{
