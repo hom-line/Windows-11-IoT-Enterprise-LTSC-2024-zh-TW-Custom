@@ -103,6 +103,8 @@ D:\Win11AppConfig\
 Get-FileHash -LiteralPath "D:\Win11AppSource\apps\Microsoft.WindowsStore_EXAMPLE.msixbundle" -Algorithm SHA256
 ```
 
+Manifest 的 `licenseNotRequired` 必須是 JSON 布林值；套件內部 Identity、版本及架構亦須核對。Framework 可依不同架構分列；可選 `architecture`（x64/x86/neutral/bundle）與 `minVersion`。SHA-256 與內部 Identity 不等於來源簽章或授權證明，仍由 Windows 佈建服務及合法來源負責。
+
 ### 3.2 安全預檢（不安裝）
 
 ```powershell
