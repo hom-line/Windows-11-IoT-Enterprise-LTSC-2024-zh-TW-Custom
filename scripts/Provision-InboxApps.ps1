@@ -37,6 +37,7 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'Manifest-Contracts.ps1')
 $expected=@(
  'Microsoft.StorePurchaseApp','Microsoft.WindowsStore','Microsoft.DesktopAppInstaller',
  'Microsoft.WindowsCalculator','Microsoft.Paint','Microsoft.WindowsNotepad',
@@ -55,6 +56,12 @@ function Resolve-WithinRoot([string]$relative) {
     }
     if(-not (Test-Path -LiteralPath $full -PathType Leaf)){
         throw "Missing source file: $full"
+    }
+    $cursor=Get-Item -LiteralPath $full -Force
+    while($null -ne $cursor){
+        if(($cursor.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "Reparse point not allowed: $($cursor.FullName)"}
+        if($cursor.FullName.TrimEnd('\') -ieq $script:root.TrimEnd('\')){break}
+        $cursor=if($cursor -is [IO.FileInfo]){$cursor.Directory}else{$cursor.Parent}
     }
     return $full
 }
@@ -76,7 +83,9 @@ try {
     $build=[int]$reg.CurrentBuildNumber
     if($build -notin @(26100,26200,26300)){throw "Unsupported build family $build; expected 26100/26200/26300."}
     if([string]$reg.EditionID -ne 'IoTEnterpriseS'){throw "Unsupported edition $($reg.EditionID); expected IoTEnterpriseS."}
-    if(-not [Environment]::Is64BitOperatingSystem){throw 'This project targets x64 Windows only.'}
+    if([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'X64'){throw 'This project targets native x64 Windows only.'}
+    $expectedVersion=@{26100='24H2';26200='25H2';26300='26H2'}
+    if([string]$reg.DisplayVersion -ne $expectedVersion[$build]){throw 'Build and DisplayVersion do not match.'}
     $script:root=[IO.Path]::GetFullPath((Resolve-Path -LiteralPath $SourceRoot).Path)
     if(-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)){throw "Manifest not found: $ManifestPath"}
     $manifest=Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
@@ -89,7 +98,6 @@ try {
         $name=[string](Get-Prop $entry 'name')
         $kind=[string](Get-Prop $entry 'kind')
         if([string]::IsNullOrWhiteSpace($name)){throw 'Package name is required.'}
-        if(-not $names.Add($name)){throw "Duplicate manifest package: $name"}
         if($kind -notin @('App','Framework')){throw "Invalid kind for $name (use App or Framework)."}
         if($kind -eq 'App' -and $name -notin $expected){throw "App is not in project's 17-item allowlist: $name"}
         if($kind -eq 'Framework' -and $name -notmatch '^Microsoft\.(NET\.Native\.(Framework|Runtime)\.|UI\.Xaml\.|VCLibs\.|WindowsAppRuntime\.)'){
@@ -103,6 +111,10 @@ try {
             throw "Package filename does not match declared name $name : $pkgPath"
         }
         Check-Hash $pkgPath ([string](Get-Prop $entry 'sha256'))
+        $identity=Assert-PackageIdentity $pkgPath $name $kind
+        Assert-PackageRequirement $entry $identity
+        $key=if($kind -eq 'App'){$name}else{"$name|$($identity.Architecture)"}
+        if(-not $names.Add($key)){throw "Duplicate manifest package variant: $key"}
         $dependencyPaths=@()
         $deps=Get-Prop $entry 'dependencies'
         if($null -ne $deps){
@@ -124,12 +136,16 @@ try {
                 if([IO.Path]::GetFileName($dp) -match '(?i)(HEVC|Dolby|AC[-_]?3)'){
                     throw "Excluded codec/third-party component in dependency: $dp"
                 }
+                $actualDep=Get-PackageIdentity $dp
+                if(-not (Test-FrameworkName $actualDep.Name)){throw "Disallowed dependency identity: $($actualDep.Name)"}
+                if($depName -and $actualDep.Name -ine $depName){throw "Dependency identity mismatch: $depName"}
+                Assert-PackageRequirement $dep $actualDep
                 $dependencyPaths+= $dp
             }
         }
         $licensePath=$null
         $licenseText=[string](Get-Prop $entry 'license')
-        $licenseFree=(Get-Prop $entry 'licenseNotRequired') -eq $true
+        $licenseFree=Test-LicenseFreeFlag (Get-Prop $entry 'licenseNotRequired')
         if($licenseText){
             if($licenseFree){throw "Both license and licenseNotRequired specified: $name"}
             $licensePath=Resolve-WithinRoot $licenseText
@@ -141,7 +157,7 @@ try {
             throw "Legitimate offline license missing for $name. Never bypass licensing by default."
         }
         $prepared.Add([pscustomobject]@{
-            Name=$name;Kind=$kind;PackagePath=$pkgPath
+            Name=$name;Kind=$kind;PackagePath=$pkgPath;Architecture=$identity.Architecture;Version=$identity.Version
             Dependencies=$dependencyPaths;LicensePath=$licensePath
             SkipLicense=($null -eq $licensePath)
         })
@@ -154,7 +170,7 @@ try {
     $existing=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
     $order=@($prepared | Sort-Object @{Expression={if($_.Kind -eq 'Framework'){0}else{1}}},Name)
     foreach($item in $order){
-        $already=@($existing | Where-Object {$_.DisplayName -ieq $item.Name})
+        $already=@($existing | Where-Object {$_.DisplayName -ieq $item.Name -and ($item.Architecture -eq 'bundle' -or [string]$_.Architecture -ieq $item.Architecture) -and [version]$_.Version -ge $item.Version})
         Write-Host ("PREFLIGHT {0}: {1} ({2})" -f $(if($already.Count){'SKIP-EXISTING'}else{'READY'}),$item.Name,$item.Kind)
     }
     Write-Host ("PREFLIGHT PASS: {0} package definitions; OS build {1}; source SHA-256 OK." -f $prepared.Count,$build) -ForegroundColor Green
@@ -167,7 +183,7 @@ try {
     }
     foreach($item in $order){
         $existing=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
-        if(@($existing | Where-Object {$_.DisplayName -ieq $item.Name}).Count -gt 0){
+        if(@($existing | Where-Object {$_.DisplayName -ieq $item.Name -and ($item.Architecture -eq 'bundle' -or [string]$_.Architecture -ieq $item.Architecture) -and [version]$_.Version -ge $item.Version}).Count -gt 0){
             Write-Host ("SKIP: already provisioned; no overwrite/downgrade: {0}" -f $item.Name)
             continue
         }
@@ -176,7 +192,7 @@ try {
             if($item.Dependencies.Count -gt 0){$params.DependencyPackagePath=$item.Dependencies}
             if($item.SkipLicense){$params.SkipLicense=$true}else{$params.LicensePath=@($item.LicensePath)}
             Add-AppxProvisionedPackage @params | Out-Null
-            $post=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object {$_.DisplayName -ieq $item.Name})
+            $post=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object {$_.DisplayName -ieq $item.Name -and ($item.Architecture -eq 'bundle' -or [string]$_.Architecture -ieq $item.Architecture) -and [version]$_.Version -ge $item.Version})
             if($post.Count -eq 0){throw "Provisioning command returned but no provisioned entry: $($item.Name)"}
             Write-Host ("PASS: provisioned {0}" -f $item.Name) -ForegroundColor Green
         }
