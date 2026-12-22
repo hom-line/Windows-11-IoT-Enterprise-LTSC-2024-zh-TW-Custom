@@ -8,6 +8,19 @@ Custom Windows 11 IoT Enterprise LTSC reference images, Traditional Chinese inte
 
 依專案開發者實測，三套 ISO 均已完成全新安裝與基本使用測試。各版本的詳細資訊與分卷下載連結如下。
 
+
+## Start with the original deployment tools / 從原創部署工具開始
+
+Use licensed Windows installation media and lawfully obtained packages in a disposable reference VM. These scripts and documents are independent technical work, not a Microsoft operating system distribution or activation service. / 請使用合法授權的 Windows 媒體與套件，在可還原的參考 VM 測試；本專案原創腳本與文件並非 Microsoft 官方發行或啟用服務。
+
+- **Inspect / 盤點：** `Verify-Windows-Edition.ps1` and `Verify-InboxApps.ps1` are read-only system checks (optional logs may write files).
+- **Preflight / 預檢：** `Provision-InboxApps.ps1` defaults to preflight; actual deployment requires explicit apply authorization.
+- **Scope / 範圍：** 17 selected Inbox Apps, manifest-dependent framework checks and FOD. 24H2 is the official LTSC base; 25H2/26H2 are project-specific experimental configurations.
+
+[Script guide / 腳本指南](docs/SCRIPTS_zh-TW.md) · [Validation / 驗證紀錄](docs/VALIDATION_zh-TW.md) · [Legal notice / 授權說明](docs/LEGAL_NOTICE_zh-TW.md) · [FAQ / 常見問答](docs/FAQ_zh-TW.md) · [Discussions / 交流](https://github.com/hom-line/Windows-11-IoT-Enterprise-LTSC-2024-zh-TW-Custom/discussions) · [Report a script bug / 腳本問題](https://github.com/hom-line/Windows-11-IoT-Enterprise-LTSC-2024-zh-TW-Custom/issues/new/choose)
+
+[![PowerShell checks](https://github.com/hom-line/Windows-11-IoT-Enterprise-LTSC-2024-zh-TW-Custom/actions/workflows/powershell-checks.yml/badge.svg)](https://github.com/hom-line/Windows-11-IoT-Enterprise-LTSC-2024-zh-TW-Custom/actions/workflows/powershell-checks.yml) — Non-deployment tests only; not a substitute for VM acceptance. / 此 CI 不代表完整部署驗收。
+
 ---
 
 # ⬇️ Download / 版本下載
