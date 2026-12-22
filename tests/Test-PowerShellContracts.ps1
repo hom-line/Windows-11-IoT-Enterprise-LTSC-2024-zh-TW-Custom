@@ -39,6 +39,7 @@ Assert-True (-not (Test-InventoryRequirement $pkg 'Microsoft.UI.Xaml.2.8' 'x64' 
 $folder=Join-Path ([IO.Path]::GetTempPath()) ('win11-contract-'+[guid]::NewGuid())
 New-Item -ItemType Directory -Path $folder | Out-Null
 try{
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $path=Join-Path $folder 'synthetic.appx'
     $archive=[IO.Compression.ZipFile]::Open($path,[IO.Compression.ZipArchiveMode]::Create)
