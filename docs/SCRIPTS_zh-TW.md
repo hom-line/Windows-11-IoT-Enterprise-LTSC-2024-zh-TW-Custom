@@ -126,7 +126,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Provision-Inb
 ## 4. 版本與測試狀態
 
 - GitHub 第一版原始碼、README、授權聲明：**已提交**。
-- PowerShell Parser／Windows 11 VM 真實執行：**待驗收**。驗證腳本的 exit code：0=全部已宣告的必要條件通過、1=缺失、2=執行錯誤、3=未提供 Manifest，Framework 查核不完整。
+- PowerShell Parser 與非部署契約測試由 GitHub Actions 執行；Windows 11 Reference VM 真實佈建／新使用者驗收仍待確認。驗證腳本的 exit code：0=全部已宣告的必要條件通過、1=缺失、2=執行錯誤、3=未提供 Manifest，Framework 查核不完整。
 - 17 項合法來源 AppX/MSIX／授權 XML：**由使用者依授權自行準備**。
 - 本專案僅是原創腳本與技術分享；[使用風險與法律授權範圍](LEGAL_NOTICE_zh-TW.md)。
 
